@@ -1,6 +1,6 @@
 USE zyxt;
 GO
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CreateDropIndex) DROP PROC Proc_CreateDropIndex;
+DROP PROCEDURE IF EXISTS Proc_CreateDropIndex;
 GO
 CREATE PROC Proc_CreateDropIndex @oper VARCHAR(10)
 AS
@@ -33,7 +33,7 @@ GO
 EXEC Proc_CreateDropIndex 'create';
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_QueryAllTask) DROP PROC Proc_QueryAllTask;
+DROP PROCEDURE IF EXISTS Proc_QueryAllTask;
 GO
 CREATE PROC Proc_QueryAllTask
 AS
@@ -80,7 +80,7 @@ WHERE preunit LIKE '112201%'
 AND finaldate BETWEEN '2018-05-01' AND '2018-05-28';
 
 --9.入账人员
-SELECT '9.入账操作人员' AS 结果,DISTINCT finalperson FROM cost;
+SELECT DISTINCT '9.入账操作人员' AS 结果,finalperson FROM cost;
 
 --10.已结算未入账
 SELECT '10.已结算未入账项目' AS 结果,* FROM cost 
@@ -104,16 +104,16 @@ SELECT '14.作业公司作业二队项目' AS 结果,* FROM cost WHERE settleuni
 --15.一队+二队 UNION
 SELECT '15.一二队合并项目' AS 结果,* FROM cost WHERE settleunit = '作业公司作业二队' 
 UNION 
-SELECT * FROM cost WHERE settleunit = '作业公司作业一队';
+SELECT '15.一二队合并项目' AS 结果,* FROM cost WHERE settleunit = '作业公司作业一队';
 
 --16.采油一矿施工队伍
-SELECT '16.采油一矿所有施工单位' AS 结果,DISTINCT settleunit FROM cost WHERE preunit LIKE '112201%';
+SELECT DISTINCT '16.采油一矿所有施工单位' AS 结果,settleunit FROM cost WHERE preunit LIKE '112201%';
 END
 GO
 EXEC Proc_QueryAllTask;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_SumTableOper) DROP PROC Proc_SumTableOper;
+DROP PROCEDURE IF EXISTS Proc_SumTableOper;
 GO
 CREATE PROC Proc_SumTableOper
 AS

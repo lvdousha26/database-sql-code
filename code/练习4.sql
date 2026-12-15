@@ -1,7 +1,7 @@
 USE zyxt;
 GO
 --1.事务插入存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_TransInsertCost) DROP PROC Proc_TransInsertCost;
+DROP PROCEDURE IF EXISTS Proc_TransInsertCost;
 GO
 CREATE PROC Proc_TransInsertCost
 AS
@@ -26,7 +26,7 @@ EXEC Proc_TransInsertCost;
 GO
 
 --2.游标存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CursorQueryCost) DROP PROC Proc_CursorQueryCost;
+DROP PROCEDURE IF EXISTS Proc_CursorQueryCost;
 GO
 CREATE PROC Proc_CursorQueryCost
 AS
@@ -73,7 +73,7 @@ EXEC Proc_CursorQueryCost;
 GO
 
 --3.统计存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_Cost_Stat) DROP PROC Proc_Cost_Stat;
+DROP PROCEDURE IF EXISTS Proc_Cost_Stat;
 GO
 CREATE PROC Proc_Cost_Stat
     @UnitCode CHAR(20),@StartDate DATE,@EndDate DATE
@@ -103,33 +103,33 @@ COMMIT TRANSACTION;
 GO
 
 --4.触发器存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CreateTriggerTest) DROP PROC Proc_CreateTriggerTest;
+DROP PROCEDURE IF EXISTS Proc_CreateTriggerTest;
 GO
 CREATE PROC Proc_CreateTriggerTest
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-IF EXISTS(SELECT * FROM sys.triggers WHERE name=trg_cost_insert_settlecost) DROP TRIGGER trg_cost_insert_settlecost;
-CREATE TRIGGER trg_cost_insert_settlecost ON cost AFTER INSERT
-AS BEGIN UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END
+DROP TRIGGER IF EXISTS trg_cost_insert_settlecost;
+EXEC(N'CREATE TRIGGER trg_cost_insert_settlecost ON cost AFTER INSERT
+AS BEGIN UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END');
 
-IF EXISTS(SELECT * FROM sys.triggers WHERE name=trg_cost_update_settlecost) DROP TRIGGER trg_cost_update_settlecost;
-CREATE TRIGGER trg_cost_update_settlecost ON cost AFTER UPDATE
-AS BEGIN IF UPDATE(matcost) OR UPDATE(humancost) OR UPDATE(equipcost) OR UPDATE(othercost) UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END
+DROP TRIGGER IF EXISTS trg_cost_update_settlecost;
+EXEC(N'CREATE TRIGGER trg_cost_update_settlecost ON cost AFTER UPDATE
+AS BEGIN IF UPDATE(matcost) OR UPDATE(humancost) OR UPDATE(equipcost) OR UPDATE(othercost) UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END');
 
 --触发器测试数据
 INSERT INTO cost(code,preunit,wellcode,premoney,person,predate,startdate,finish,settleunit,content,
 mat1_code,mat1_num,mat1_price,mat1_sub,mat2_code,mat2_num,mat2_price,mat2_sub,mat3_code,mat3_num,mat3_price,mat3_sub,mat4_code,mat4_num,mat4_price,mat4_sub,
 matcost,humancost,equipcost,othercost,settleperson,settledate,finalcost,finalperson,finaldate)
-VALUES('zy2018006','112202002','y006',10000,'张三','2018-07-01','2018-07-04','2018-07-25','作业公司作业一队','堵漏',
+VALUES('zy2018007','112202002','y005',10000,'张三','2018-07-01','2018-07-04','2018-07-25','作业公司作业一队','堵漏',
 'wm001',200,10,2000,'wm002',200,10,2000,'wm003',200,10,2000,'wm004',100,10,1000,
 7000,2500,1000,1400,'李四','2018-07-26',11900,'王五','2018-07-28');
 
-SELECT '插入结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018006';
-UPDATE cost SET matcost = 8000 WHERE code='zy2018006';
-SELECT '修改后结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018006';
-DELETE FROM cost WHERE code='zy2018006';
+SELECT '插入结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018007';
+UPDATE cost SET matcost = 8000 WHERE code='zy2018007';
+SELECT '修改后结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018007';
+DELETE FROM cost WHERE code='zy2018007';
 COMMIT TRANSACTION;
 PRINT '触发器创建与测试完成';
 END TRY
