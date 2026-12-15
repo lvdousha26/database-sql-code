@@ -1,17 +1,27 @@
 USE master;
 GO
-IF EXISTS(SELECT * FROM sys.procedures WHERE Proc_InitZyxtDB) DROP PROC Proc_InitZyxtDB;
+-- 只在新建的练习库中运行。建库失败或库已存在时跳过余下批次。
+BEGIN TRY
+    IF DB_ID(N'zyxt') IS NOT NULL
+        THROW 50001, N'zyxt 已存在，已跳过初始化和后续练习。', 1;
+    EXEC(N'CREATE DATABASE zyxt;');
+END TRY
+BEGIN CATCH
+    PRINT ERROR_MESSAGE();
+    SET NOEXEC ON;
+END CATCH
 GO
---存储过程：初始化库、基础表
+USE zyxt;
+GO
+IF DB_NAME() <> N'zyxt'
+    SET NOEXEC ON;
+GO
+--存储过程：初始化基础表
 CREATE PROC Proc_InitZyxtDB
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-ALTER DATABASE zyxt SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-DROP DATABASE IF EXISTS zyxt;
-CREATE DATABASE zyxt;
-USE zyxt;
 
 --1.单位表
 CREATE TABLE unit(
@@ -74,16 +84,15 @@ PRINT '数据库与基础表创建完成，主键已设置';
 END TRY
 BEGIN CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-PRINT '建库建表失败，事务回滚';
+PRINT '建表失败，事务回滚';
 SELECT 错误编号=ERROR_NUMBER(),错误信息=ERROR_MESSAGE();
 END CATCH
 END
 GO
 EXEC Proc_InitZyxtDB;
-USE zyxt;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_AddAllFK) DROP PROC Proc_AddAllFK;
+DROP PROCEDURE IF EXISTS Proc_AddAllFK;
 GO
 
 CREATE PROC Proc_AddAllFK
@@ -102,33 +111,41 @@ ON UPDATE CASCADE; --单位代码修改同步更新
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_preunit
 FOREIGN KEY(preunit) REFERENCES unit(num)
-ON DELETE RESTRICT --有作业不能删除对应单位
+ON DELETE NO ACTION --有作业不能删除对应单位
 ON UPDATE CASCADE;
 
 --3.cost 井号关联 well
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_well
 FOREIGN KEY(wellcode) REFERENCES well(num)
-ON DELETE RESTRICT
+ON DELETE NO ACTION
 ON UPDATE CASCADE;
 
 --4.cost 施工单位关联 construct_unit
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_construct
 FOREIGN KEY(settleunit) REFERENCES construct_unit(name)
-ON DELETE RESTRICT
+ON DELETE NO ACTION
 ON UPDATE CASCADE;
 
 --5.4套材料编码分别关联物码表price
 ALTER TABLE cost
-ADD CONSTRAINT fk_mat1_code FOREIGN KEY(mat1_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat2_code FOREIGN KEY(mat2_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat3_code FOREIGN KEY(mat3_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat4_code FOREIGN KEY(mat4_code) REFERENCES price(code)
-ON DELETE SET NULL;
+ADD CONSTRAINT fk_mat1_code FOREIGN KEY(mat1_code) REFERENCES price(code),
+CONSTRAINT fk_mat2_code FOREIGN KEY(mat2_code) REFERENCES price(code),
+CONSTRAINT fk_mat3_code FOREIGN KEY(mat3_code) REFERENCES price(code),
+CONSTRAINT fk_mat4_code FOREIGN KEY(mat4_code) REFERENCES price(code);
+
+-- SQL Server 不允许同表间有四条级联删除路径，统一清空已删除的物码。
+EXEC(N'CREATE TRIGGER trg_price_delete ON price INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE cost SET mat1_code = NULL WHERE mat1_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat2_code = NULL WHERE mat2_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat3_code = NULL WHERE mat3_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat4_code = NULL WHERE mat4_code IN (SELECT code FROM deleted);
+    DELETE FROM price WHERE code IN (SELECT code FROM deleted);
+END');
 
 COMMIT TRANSACTION;
 PRINT '全部外键约束添加成功！';
@@ -136,7 +153,7 @@ END TRY
 BEGIN CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 PRINT '外键创建失败，事务回滚';
-SELECT 错误编号=ERROR_NUMBER(),错误信息();
+SELECT 错误编号=ERROR_NUMBER(),错误信息=ERROR_MESSAGE();
 END CATCH
 END
 GO
@@ -144,7 +161,7 @@ GO
 EXEC Proc_AddAllFK;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_InsertBaseData) DROP PROC Proc_InsertBaseData;
+DROP PROCEDURE IF EXISTS Proc_InsertBaseData;
 GO
 --插入基础数据
 CREATE PROC Proc_InsertBaseData
@@ -204,7 +221,7 @@ GO
 EXEC Proc_InsertBaseData;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_InsertCostData) DROP PROC Proc_InsertCostData;
+DROP PROCEDURE IF EXISTS Proc_InsertCostData;
 GO
 --插入5条作业
 CREATE PROC Proc_InsertCostData
@@ -251,7 +268,7 @@ GO
 EXEC Proc_InsertCostData;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_UpdateDelTest) DROP PROC Proc_UpdateDelTest;
+DROP PROCEDURE IF EXISTS Proc_UpdateDelTest;
 GO
 --更新删除演示+事务回滚
 CREATE PROC Proc_UpdateDelTest
@@ -275,4 +292,6 @@ END CATCH
 END
 GO
 EXEC Proc_UpdateDelTest;
+GO
+SET NOEXEC OFF;
 GO

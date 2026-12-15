@@ -1,17 +1,27 @@
 USE master;
 GO
-IF EXISTS(SELECT * FROM sys.procedures WHERE Proc_InitZyxtDB) DROP PROC Proc_InitZyxtDB;
+-- 只在新建的练习库中运行。建库失败或库已存在时跳过余下批次。
+BEGIN TRY
+    IF DB_ID(N'zyxt') IS NOT NULL
+        THROW 50001, N'zyxt 已存在，已跳过初始化和后续练习。', 1;
+    EXEC(N'CREATE DATABASE zyxt;');
+END TRY
+BEGIN CATCH
+    PRINT ERROR_MESSAGE();
+    SET NOEXEC ON;
+END CATCH
 GO
---存储过程：初始化库、基础表
+USE zyxt;
+GO
+IF DB_NAME() <> N'zyxt'
+    SET NOEXEC ON;
+GO
+--存储过程：初始化基础表
 CREATE PROC Proc_InitZyxtDB
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-ALTER DATABASE zyxt SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-DROP DATABASE IF EXISTS zyxt;
-CREATE DATABASE zyxt;
-USE zyxt;
 
 --1.单位表
 CREATE TABLE unit(
@@ -74,16 +84,15 @@ PRINT '数据库与基础表创建完成，主键已设置';
 END TRY
 BEGIN CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-PRINT '建库建表失败，事务回滚';
+PRINT '建表失败，事务回滚';
 SELECT 错误编号=ERROR_NUMBER(),错误信息=ERROR_MESSAGE();
 END CATCH
 END
 GO
 EXEC Proc_InitZyxtDB;
-USE zyxt;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_AddAllFK) DROP PROC Proc_AddAllFK;
+DROP PROCEDURE IF EXISTS Proc_AddAllFK;
 GO
 
 CREATE PROC Proc_AddAllFK
@@ -102,33 +111,41 @@ ON UPDATE CASCADE; --单位代码修改同步更新
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_preunit
 FOREIGN KEY(preunit) REFERENCES unit(num)
-ON DELETE RESTRICT --有作业不能删除对应单位
+ON DELETE NO ACTION --有作业不能删除对应单位
 ON UPDATE CASCADE;
 
 --3.cost 井号关联 well
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_well
 FOREIGN KEY(wellcode) REFERENCES well(num)
-ON DELETE RESTRICT
+ON DELETE NO ACTION
 ON UPDATE CASCADE;
 
 --4.cost 施工单位关联 construct_unit
 ALTER TABLE cost
 ADD CONSTRAINT fk_cost_construct
 FOREIGN KEY(settleunit) REFERENCES construct_unit(name)
-ON DELETE RESTRICT
+ON DELETE NO ACTION
 ON UPDATE CASCADE;
 
 --5.4套材料编码分别关联物码表price
 ALTER TABLE cost
-ADD CONSTRAINT fk_mat1_code FOREIGN KEY(mat1_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat2_code FOREIGN KEY(mat2_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat3_code FOREIGN KEY(mat3_code) REFERENCES price(code)
-ON DELETE SET NULL,
-CONSTRAINT fk_mat4_code FOREIGN KEY(mat4_code) REFERENCES price(code)
-ON DELETE SET NULL;
+ADD CONSTRAINT fk_mat1_code FOREIGN KEY(mat1_code) REFERENCES price(code),
+CONSTRAINT fk_mat2_code FOREIGN KEY(mat2_code) REFERENCES price(code),
+CONSTRAINT fk_mat3_code FOREIGN KEY(mat3_code) REFERENCES price(code),
+CONSTRAINT fk_mat4_code FOREIGN KEY(mat4_code) REFERENCES price(code);
+
+-- SQL Server 不允许同表间有四条级联删除路径，统一清空已删除的物码。
+EXEC(N'CREATE TRIGGER trg_price_delete ON price INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE cost SET mat1_code = NULL WHERE mat1_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat2_code = NULL WHERE mat2_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat3_code = NULL WHERE mat3_code IN (SELECT code FROM deleted);
+    UPDATE cost SET mat4_code = NULL WHERE mat4_code IN (SELECT code FROM deleted);
+    DELETE FROM price WHERE code IN (SELECT code FROM deleted);
+END');
 
 COMMIT TRANSACTION;
 PRINT '全部外键约束添加成功！';
@@ -136,7 +153,7 @@ END TRY
 BEGIN CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 PRINT '外键创建失败，事务回滚';
-SELECT 错误编号=ERROR_NUMBER(),错误信息();
+SELECT 错误编号=ERROR_NUMBER(),错误信息=ERROR_MESSAGE();
 END CATCH
 END
 GO
@@ -144,7 +161,7 @@ GO
 EXEC Proc_AddAllFK;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_InsertBaseData) DROP PROC Proc_InsertBaseData;
+DROP PROCEDURE IF EXISTS Proc_InsertBaseData;
 GO
 --插入基础数据
 CREATE PROC Proc_InsertBaseData
@@ -204,7 +221,7 @@ GO
 EXEC Proc_InsertBaseData;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_InsertCostData) DROP PROC Proc_InsertCostData;
+DROP PROCEDURE IF EXISTS Proc_InsertCostData;
 GO
 --插入5条作业
 CREATE PROC Proc_InsertCostData
@@ -251,7 +268,7 @@ GO
 EXEC Proc_InsertCostData;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_UpdateDelTest) DROP PROC Proc_UpdateDelTest;
+DROP PROCEDURE IF EXISTS Proc_UpdateDelTest;
 GO
 --更新删除演示+事务回滚
 CREATE PROC Proc_UpdateDelTest
@@ -280,7 +297,7 @@ GO
 
 USE zyxt;
 GO
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CreateDropIndex) DROP PROC Proc_CreateDropIndex;
+DROP PROCEDURE IF EXISTS Proc_CreateDropIndex;
 GO
 CREATE PROC Proc_CreateDropIndex @oper VARCHAR(10)
 AS
@@ -313,7 +330,7 @@ GO
 EXEC Proc_CreateDropIndex 'create';
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_QueryAllTask) DROP PROC Proc_QueryAllTask;
+DROP PROCEDURE IF EXISTS Proc_QueryAllTask;
 GO
 CREATE PROC Proc_QueryAllTask
 AS
@@ -360,7 +377,7 @@ WHERE preunit LIKE '112201%'
 AND finaldate BETWEEN '2018-05-01' AND '2018-05-28';
 
 --9.入账人员
-SELECT '9.入账操作人员' AS 结果,DISTINCT finalperson FROM cost;
+SELECT DISTINCT '9.入账操作人员' AS 结果,finalperson FROM cost;
 
 --10.已结算未入账
 SELECT '10.已结算未入账项目' AS 结果,* FROM cost 
@@ -384,16 +401,16 @@ SELECT '14.作业公司作业二队项目' AS 结果,* FROM cost WHERE settleuni
 --15.一队+二队 UNION
 SELECT '15.一二队合并项目' AS 结果,* FROM cost WHERE settleunit = '作业公司作业二队' 
 UNION 
-SELECT * FROM cost WHERE settleunit = '作业公司作业一队';
+SELECT '15.一二队合并项目' AS 结果,* FROM cost WHERE settleunit = '作业公司作业一队';
 
 --16.采油一矿施工队伍
-SELECT '16.采油一矿所有施工单位' AS 结果,DISTINCT settleunit FROM cost WHERE preunit LIKE '112201%';
+SELECT DISTINCT '16.采油一矿所有施工单位' AS 结果,settleunit FROM cost WHERE preunit LIKE '112201%';
 END
 GO
 EXEC Proc_QueryAllTask;
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_SumTableOper) DROP PROC Proc_SumTableOper;
+DROP PROCEDURE IF EXISTS Proc_SumTableOper;
 GO
 CREATE PROC Proc_SumTableOper
 AS
@@ -428,14 +445,14 @@ GO
 
 USE zyxt;
 GO
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_SumTableAlterDrop) DROP PROC Proc_SumTableAlterDrop;
+DROP PROCEDURE IF EXISTS Proc_SumTableAlterDrop;
 GO
 CREATE PROC Proc_SumTableAlterDrop
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-ALTER TABLE sumof ADD 备注 CHAR(100);
+ALTER TABLE sumofmoney ADD 备注 CHAR(100);
 ALTER TABLE sumofmoney ADD PRIMARY KEY(constructunit);
 INSERT INTO sumofmoney (constructunit, yearmonth, amount)
 SELECT settleunit, CONVERT(VARCHAR(7),settledate,120), SUM(settlecost)
@@ -453,30 +470,30 @@ END CATCH
 END
 GO
 
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_ViewOper) DROP PROC Proc_ViewOper;
+DROP PROCEDURE IF EXISTS Proc_ViewOper;
 GO
 CREATE PROC Proc_ViewOper
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-CREATE VIEW job_material_view AS
+EXEC(N'CREATE VIEW job_material_view AS
 SELECT code,preunit,wellcode,premoney,person,predate,startdate,finish,settleunit,content,
 mat1_code,mat1_num,mat1_price,mat1_sub,mat2_code,mat2_num,mat2_price,mat2_sub,
 mat3_code,mat3_num,mat3_price,mat3_sub,mat4_code,mat4_num,mat4_price,mat4_sub,
 matcost,humancost,equipcost,othercost,settlecost,settleperson,settledate,finalcost,finalperson,finaldate
-FROM cost;
+FROM cost;');
 
 SELECT '视图查询1' AS res,* FROM job_material_view WHERE premoney > 10000;
 SELECT '视图查询2' AS res,* FROM job_material_view WHERE predate BETWEEN '2018-05-01' AND '2018-05-31';
 
-CREATE VIEW job_budget_status_view AS
+EXEC(N'CREATE VIEW job_budget_status_view AS
 SELECT code, preunit, wellcode, premoney, person, predate, startdate, finish, settleunit, content,
 matcost, humancost, equipcost, othercost, settlecost, finalcost
-FROM cost;
+FROM cost;');
 
-INSERT INTO job_budget_status_view (code, preunit, wellcode, premoney, person, predate)
-VALUES ('zy2018008','112202002','y005',10000,'张三','2018-07-02');
+INSERT INTO job_budget_status_view (code, preunit, wellcode, premoney, person, predate, settleunit)
+VALUES ('zy2018008','112202002','y005',10000,'张三','2018-07-02','作业公司作业一队');
 SELECT '插入后' AS res,* FROM cost WHERE code='zy2018008';
 ROLLBACK TRANSACTION;
 SELECT '回滚后' AS res,* FROM cost WHERE code='zy2018008';
@@ -496,7 +513,7 @@ GO
 USE zyxt;
 GO
 --1.事务插入存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_TransInsertCost) DROP PROC Proc_TransInsertCost;
+DROP PROCEDURE IF EXISTS Proc_TransInsertCost;
 GO
 CREATE PROC Proc_TransInsertCost
 AS
@@ -521,7 +538,7 @@ EXEC Proc_TransInsertCost;
 GO
 
 --2.游标存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CursorQueryCost) DROP PROC Proc_CursorQueryCost;
+DROP PROCEDURE IF EXISTS Proc_CursorQueryCost;
 GO
 CREATE PROC Proc_CursorQueryCost
 AS
@@ -568,7 +585,7 @@ EXEC Proc_CursorQueryCost;
 GO
 
 --3.统计存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_Cost_Stat) DROP PROC Proc_Cost_Stat;
+DROP PROCEDURE IF EXISTS Proc_Cost_Stat;
 GO
 CREATE PROC Proc_Cost_Stat
     @UnitCode CHAR(20),@StartDate DATE,@EndDate DATE
@@ -598,33 +615,33 @@ COMMIT TRANSACTION;
 GO
 
 --4.触发器存储过程
-IF EXISTS(SELECT * FROM sys.procedures WHERE name=Proc_CreateTriggerTest) DROP PROC Proc_CreateTriggerTest;
+DROP PROCEDURE IF EXISTS Proc_CreateTriggerTest;
 GO
 CREATE PROC Proc_CreateTriggerTest
 AS
 BEGIN
 BEGIN TRY
 BEGIN TRANSACTION;
-IF EXISTS(SELECT * FROM sys.triggers WHERE name=trg_cost_insert_settlecost) DROP TRIGGER trg_cost_insert_settlecost;
-CREATE TRIGGER trg_cost_insert_settlecost ON cost AFTER INSERT
-AS BEGIN UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END
+DROP TRIGGER IF EXISTS trg_cost_insert_settlecost;
+EXEC(N'CREATE TRIGGER trg_cost_insert_settlecost ON cost AFTER INSERT
+AS BEGIN UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END');
 
-IF EXISTS(SELECT * FROM sys.triggers WHERE name=trg_cost_update_settlecost) DROP TRIGGER trg_cost_update_settlecost;
-CREATE TRIGGER trg_cost_update_settlecost ON cost AFTER UPDATE
-AS BEGIN IF UPDATE(matcost) OR UPDATE(humancost) OR UPDATE(equipcost) OR UPDATE(othercost) UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END
+DROP TRIGGER IF EXISTS trg_cost_update_settlecost;
+EXEC(N'CREATE TRIGGER trg_cost_update_settlecost ON cost AFTER UPDATE
+AS BEGIN IF UPDATE(matcost) OR UPDATE(humancost) OR UPDATE(equipcost) OR UPDATE(othercost) UPDATE cost SET settlecost = matcost + humancost + equipcost + othercost WHERE code IN (SELECT code FROM inserted); END');
 
 --触发器测试数据
 INSERT INTO cost(code,preunit,wellcode,premoney,person,predate,startdate,finish,settleunit,content,
 mat1_code,mat1_num,mat1_price,mat1_sub,mat2_code,mat2_num,mat2_price,mat2_sub,mat3_code,mat3_num,mat3_price,mat3_sub,mat4_code,mat4_num,mat4_price,mat4_sub,
 matcost,humancost,equipcost,othercost,settleperson,settledate,finalcost,finalperson,finaldate)
-VALUES('zy2018006','112202002','y006',10000,'张三','2018-07-01','2018-07-04','2018-07-25','作业公司作业一队','堵漏',
+VALUES('zy2018007','112202002','y005',10000,'张三','2018-07-01','2018-07-04','2018-07-25','作业公司作业一队','堵漏',
 'wm001',200,10,2000,'wm002',200,10,2000,'wm003',200,10,2000,'wm004',100,10,1000,
 7000,2500,1000,1400,'李四','2018-07-26',11900,'王五','2018-07-28');
 
-SELECT '插入结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018006';
-UPDATE cost SET matcost = 8000 WHERE code='zy2018006';
-SELECT '修改后结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018006';
-DELETE FROM cost WHERE code='zy2018006';
+SELECT '插入结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018007';
+UPDATE cost SET matcost = 8000 WHERE code='zy2018007';
+SELECT '修改后结算金额' AS t,code, matcost,humancost,equipcost,othercost,settlecost FROM cost WHERE code='zy2018007';
+DELETE FROM cost WHERE code='zy2018007';
 COMMIT TRANSACTION;
 PRINT '触发器创建与测试完成';
 END TRY
@@ -636,4 +653,6 @@ END CATCH
 END
 GO
 EXEC Proc_CreateTriggerTest;
+GO
+SET NOEXEC OFF;
 GO
